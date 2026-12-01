@@ -103,6 +103,49 @@ const OS_CHAPTERS = [
       { id: 'hardware', label: 'Hardware Atomics' },
       { id: 'semaphores', label: 'Semaphores' },
       { id: 'classic', label: 'Classic Problems' },
+      { id: 'quiz', label: 'Mastery Quiz' },
+    ],
+  },
+  {
+    key: 'deadlockConcepts',
+    route: 'deadlocks',
+    chapterNum: 'Chapter 7',
+    title: 'System Deadlocks',
+    subtitle: '& Banker Avoidance / Recovery',
+    icon: '🕸️',
+    color: '#dc2626',
+    bg: '#fef2f2',
+    border: '#fca5a5',
+    cpuBlock: 'deadlock',
+    cpuLabel: 'Wait-For Graph & Resource Arbitrator',
+    topics: [
+      { id: 'model', label: 'System Model & Bridge' },
+      { id: 'characterization', label: 'RAG & 4 Conditions' },
+      { id: 'prevention', label: 'Prevention F(R)' },
+      { id: 'avoidance', label: "Banker's Algorithm" },
+      { id: 'detection', label: 'Detection & Recovery' },
+      { id: 'quiz', label: 'Mastery Quiz' },
+    ],
+  },
+  {
+    key: 'memoryConcepts',
+    route: 'memory-management',
+    chapterNum: 'Chapter 8',
+    title: 'Memory Management',
+    subtitle: '& Paging / Segmentation MMU',
+    icon: '🧠',
+    color: '#0891b2',
+    bg: '#ecfeff',
+    border: '#67e8f9',
+    cpuBlock: 'mmu',
+    cpuLabel: 'MMU, TLB & Segment Table',
+    topics: [
+      { id: 'background', label: 'Base/Limit & Swapping' },
+      { id: 'contiguous', label: 'Contiguous Allocation' },
+      { id: 'paging', label: 'Paging & TLB Cache' },
+      { id: 'pagetable', label: 'Page Table Structures' },
+      { id: 'segmentation', label: 'Segmentation Hardware' },
+      { id: 'quiz', label: 'Mastery Quiz' },
     ],
   },
 ];
@@ -472,7 +515,7 @@ export default function LandingPage() {
                 background: '#f1f5f9', border: '1px solid #cbd5e1',
                 padding: '2px 6px', borderRadius: 4,
               }}>
-                Scrollable List (5 Modules)
+                Scrollable List (7 Modules)
               </span>
             </div>
 
@@ -640,9 +683,9 @@ export default function LandingPage() {
             Operating System Concepts — 10th Edition (Silberschatz, Galvin, Gagne)
           </div>
           <div style={{ display: 'flex', gap: '1rem', fontWeight: 700 }}>
-            <span>✓ 5 Chapters Connected</span>
+            <span>✓ 7 Chapters Connected</span>
             <span>✓ Direct Topic Routing</span>
-            <span>✓ High-Performance Architecture</span>
+            <span>✓ Ask → Predict → Demonstrate Labs</span>
           </div>
         </div>
 

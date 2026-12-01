@@ -1,158 +1,299 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 
 const FONT = "'Lexend', sans-serif";
 
 export default function SyncHardware() {
   const [activeTab, setActiveTab] = useState("tas");
 
-  // ── Tab 1: TestAndSet State ──
-  const [tasLock, setTasLock] = useState(false); // false = available, true = locked
-  const [coreStates, setCoreStates] = useState([
-    { id: 0, name: "Core 0", state: "idle", oldVal: null },
-    { id: 1, name: "Core 1", state: "idle", oldVal: null }
+  // ══════════════════════════════════════════════════════════════════════════
+  // TAB 1: TEST-AND-SET (TAS) — Airplane Restroom Latch Analogy
+  // ══════════════════════════════════════════════════════════════════════════
+  const [tasLock, setTasLock] = useState(false); // false = Vacant, true = Occupied
+  const [activeOccupant, setActiveOccupant] = useState(null); // null, 0, 1, or 2
+  const [waitingCores, setWaitingCores] = useState([false, false, false]);
+  const [starvationCounts, setStarvationCounts] = useState([0, 0, 0]);
+  const [tasBusState, setTasBusState] = useState("IDLE"); // "IDLE" | "ASSERTING_LOCK" | "READ_MODIFY_WRITE"
+  const [tasLog, setTasLog] = useState([
+    "Restroom door latch initialized to VACANT (lock = false / 0)."
   ]);
-  const [tasLog, setTasLog] = useState(["Hardware Bus Initialized: lock = false (0)"]);
+  const [autoPlayTAS, setAutoPlayTAS] = useState(false);
 
-  const addTasLog = (msg) => {
-    setTasLog((prev) => [msg, ...prev.slice(0, 10)]);
-  };
+  const addTasLog = (msg) => setTasLog((prev) => [msg, ...prev.slice(0, 10)]);
 
-  const handleCoreTAS = (coreIdx) => {
-    // Atomic TestAndSet instruction execution
-    const currentLock = tasLock;
-    // Set lock to true in hardware regardless
-    setTasLock(true);
+  // Attempt Test-and-Set for a given passenger / core
+  const requestTAS = (coreId) => {
+    // If someone is already inside, this core joins the spinning queue
+    if (activeOccupant !== null) {
+      setWaitingCores((prev) => {
+        const next = [...prev];
+        next[coreId] = true;
+        return next;
+      });
+      // Increment starvation for other waiting cores
+      setStarvationCounts((prev) => prev.map((c, i) => (waitingCores[i] && i !== activeOccupant ? c + 1 : c)));
+      addTasLog(`⏳ Passenger ${coreId}: Turned latch via test_and_set(). Latch was ALREADY OCCUPIED (returned true)! Passenger ${coreId} bounces back and spins in aisle.`);
+      return;
+    }
 
-    if (!currentLock) {
-      // Returned false -> acquired lock!
-      setCoreStates((prev) =>
-        prev.map((c, i) => (i === coreIdx ? { ...c, state: "in_cs", oldVal: false } : c))
-      );
-      addTasLog(`⚡ ${coreStates[coreIdx].name}: test_and_set(&lock) returned FALSE. Core acquired lock and entered CS!`);
+    // Atomic instruction execution in 1 clock cycle:
+    setTasBusState("READ_MODIFY_WRITE");
+    setTimeout(() => setTasBusState("IDLE"), 600);
+
+    const oldLock = tasLock;
+    setTasLock(true); // Latch is locked to true
+
+    if (!oldLock) {
+      // Returned false -> Latch was vacant!
+      setActiveOccupant(coreId);
+      setWaitingCores((prev) => {
+        const next = [...prev];
+        next[coreId] = false;
+        return next;
+      });
+      addTasLog(`🟢 Passenger ${coreId}: Executed test_and_set(&lock). Old value was VACANT (false). Latch set to OCCUPIED (true). Passenger ${coreId} enters restroom!`);
     } else {
-      // Returned true -> already locked, must spin!
-      setCoreStates((prev) =>
-        prev.map((c, i) => (i === coreIdx ? { ...c, state: "spinning", oldVal: true } : c))
-      );
-      addTasLog(`⏳ ${coreStates[coreIdx].name}: test_and_set(&lock) returned TRUE. Lock already held! Core continues spinning.`);
+      // Returned true -> already occupied
+      setWaitingCores((prev) => {
+        const next = [...prev];
+        next[coreId] = true;
+        return next;
+      });
+      addTasLog(`⏳ Passenger ${coreId}: Turned latch. Returned OCCUPIED (true). Passenger ${coreId} spins waiting.`);
     }
   };
 
-  const handleCoreRelease = (coreIdx) => {
+  const releaseTAS = (coreId) => {
+    if (activeOccupant !== coreId) return;
     setTasLock(false);
-    setCoreStates((prev) =>
-      prev.map((c, i) => (i === coreIdx ? { ...c, state: "idle", oldVal: null } : c))
-    );
-    addTasLog(`🔓 ${coreStates[coreIdx].name}: lock = false. Lock released!`);
+    setActiveOccupant(null);
+    addTasLog(`🔓 Passenger ${coreId}: Exited restroom and flipped latch to VACANT (lock = false).`);
   };
 
   const resetTAS = () => {
     setTasLock(false);
-    setCoreStates([
-      { id: 0, name: "Core 0", state: "idle", oldVal: null },
-      { id: 1, name: "Core 1", state: "idle", oldVal: null }
-    ]);
-    setTasLog(["Hardware bus reset: lock = false"]);
+    setActiveOccupant(null);
+    setWaitingCores([false, false, false]);
+    setStarvationCounts([0, 0, 0]);
+    setTasBusState("IDLE");
+    setAutoPlayTAS(false);
+    setTasLog(["Reset: Restroom is vacant (lock = false)."]);
   };
 
-  // ── Tab 2: CompareAndSwap (CAS) State ──
-  const [casValue, setCasValue] = useState(0); // 0 = unlocked, 1 = locked
-  const [expectedVal, setExpectedVal] = useState(0);
-  const [newVal, setNewVal] = useState(1);
-  const [casResult, setCasResult] = useState(null);
-
-  const runCAS = () => {
-    const temp = casValue;
-    if (casValue === expectedVal) {
-      setCasValue(newVal);
-      setCasResult({
-        returned: temp,
-        success: true,
-        desc: `SUCCESS: *value (${temp}) matched expected (${expectedVal}). *value updated to ${newVal}!`
-      });
-    } else {
-      setCasResult({
-        returned: temp,
-        success: false,
-        desc: `FAILED: *value (${temp}) did NOT match expected (${expectedVal}). *value unchanged!`
-      });
+  // Auto-play race simulation
+  useEffect(() => {
+    let timer = null;
+    if (autoPlayTAS) {
+      timer = setInterval(() => {
+        if (activeOccupant !== null) {
+          releaseTAS(activeOccupant);
+        } else {
+          // Biased race: Core 0 (VIP) attempts 70% of the time, Core 2 starves!
+          const chosen = Math.random() < 0.65 ? 0 : Math.random() < 0.5 ? 1 : 2;
+          requestTAS(chosen);
+        }
+      }, 1400);
     }
-  };
+    return () => clearInterval(timer);
+  }, [autoPlayTAS, activeOccupant, tasLock, waitingCores]);
 
-  // ── Tab 3: Bounded-Waiting Algorithm 3 (Circular Queue) ──
-  const [ringWaiting, setRingWaiting] = useState([false, false, false, false]);
-  const [ringLock, setRingLock] = useState(false);
-  const [ringCurrentCS, setRingCurrentCS] = useState(null); // null or process index 0..3
-  const [ringLog, setRingLog] = useState(["Algorithm 3 initialized. 4 processes ready."]);
+  // ══════════════════════════════════════════════════════════════════════════
+  // TAB 2: COMPARE-AND-SWAP (CAS) & SWAP — Vault Token Exchange Analogy
+  // ══════════════════════════════════════════════════════════════════════════
+  const [subModeCAS, setSubModeCAS] = useState("swap"); // "swap" | "cas_counter"
+  // Hardware Swap State
+  const [sharedLockVal, setSharedLockVal] = useState(false); // false = unlocked, true = locked
+  const [coreKeys, setCoreKeys] = useState([true, true]); // Core 0 & Core 1 private keys (start true)
+  const [swapHolder, setSwapHolder] = useState(null); // who is inside vault
+  const [swapAnim, setSwapAnim] = useState(false);
+  const [swapLog, setSwapLog] = useState([
+    "Vault lock initialized. Shared lock = false (unlocked). Core private keys = true."
+  ]);
 
-  const addRingLog = (msg) => {
-    setRingLog((prev) => [msg, ...prev.slice(0, 8)]);
-  };
+  const addSwapLog = (msg) => setSwapLog((p) => [msg, ...p.slice(0, 8)]);
 
-  const handleProcessRequest = (idx) => {
-    if (ringCurrentCS === idx) return;
-    setRingWaiting((prev) => {
+  const executeHardwareSwap = (coreId) => {
+    setSwapAnim(true);
+    setTimeout(() => setSwapAnim(false), 500);
+
+    // Atomic hardware instruction: void swap(boolean *a, boolean *b)
+    const oldShared = sharedLockVal;
+    const oldPrivate = coreKeys[coreId];
+
+    // Values exchanged atomically:
+    setSharedLockVal(oldPrivate);
+    setCoreKeys((prev) => {
       const next = [...prev];
-      next[idx] = true;
+      next[coreId] = oldShared;
       return next;
     });
 
-    if (!ringLock && ringCurrentCS === null) {
-      // Lock is free, process can enter directly
-      setRingLock(true);
-      setRingWaiting((prev) => {
-        const next = [...prev];
-        next[idx] = false;
-        return next;
-      });
-      setRingCurrentCS(idx);
-      addRingLog(`Process P${idx} acquired lock with test_and_set and entered Critical Section.`);
+    if (oldShared === false) {
+      // The core received the false key (unlocked!), so it exits the while(key == true) loop!
+      setSwapHolder(coreId);
+      addSwapLog(`🔑 Core ${coreId}: Executed atomic swap(&lock, &key). Key in hand became FALSE! Core ${coreId} unlocked the vault and entered Critical Section.`);
     } else {
-      addRingLog(`Process P${idx} marked waiting[${idx}] = true and is waiting in circular queue.`);
+      // The core received true (vault was already locked), so key remains true, spins!
+      addSwapLog(`⏳ Core ${coreId}: Executed atomic swap(&lock, &key). Key in hand remained TRUE (vault was locked). Core ${coreId} continues spinning.`);
     }
   };
 
-  const handleProcessExit = (idx) => {
-    if (ringCurrentCS !== idx) return;
+  const releaseSwap = (coreId) => {
+    if (swapHolder !== coreId) return;
+    setSharedLockVal(false);
+    setCoreKeys((prev) => {
+      const next = [...prev];
+      next[coreId] = true;
+      return next;
+    });
+    setSwapHolder(null);
+    addSwapLog(`🔓 Core ${coreId}: Exited vault. Returned golden key to keyhole (lock = false).`);
+  };
 
-    // Scan circularly for next waiting process: j = (i + 1) % n
-    let j = (idx + 1) % 4;
-    while (j !== idx && !ringWaiting[j]) {
-      j = (j + 1) % 4;
-    }
+  // Lock-Free CAS Counter State
+  const [casBalance, setCasBalance] = useState(100);
+  const [casHistory, setCasHistory] = useState([]);
 
-    if (j === idx) {
-      // No one else is waiting! Release lock
-      setRingLock(false);
-      setRingCurrentCS(null);
-      addRingLog(`Process P${idx} exited. No other processes waiting. lock set to FALSE.`);
+  const attemptCasDeposit = (threadId, amount) => {
+    const current = casBalance;
+    const next = current + amount;
+    // Simulate race: 30% chance of a competing write occurring right before CAS executes
+    const raceCollision = Math.random() < 0.35;
+    if (raceCollision) {
+      // Stale read! Someone else changed balance in the microsecond gap
+      const staleBalance = current + 10;
+      setCasBalance(staleBalance);
+      setCasHistory((prev) => [
+        `❌ Thread ${threadId}: CAS failed! Expected $${current}, but RAM changed to $${staleBalance}. Thread retrying loop...`,
+        ...prev.slice(0, 5)
+      ]);
     } else {
-      // Hand baton directly to Pj without releasing lock!
+      setCasBalance(next);
+      setCasHistory((prev) => [
+        `✅ Thread ${threadId}: CAS Succeeded! compare_and_swap(&bal, ${current}, ${next}) wrote $${next} atomically!`,
+        ...prev.slice(0, 5)
+      ]);
+    }
+  };
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // TAB 3: BOUNDED-WAITING ALGORITHM 3 — Circular Relay Baton Hand-off
+  // ══════════════════════════════════════════════════════════════════════════
+  const [ringWaiting, setRingWaiting] = useState([false, false, false, false]);
+  const [globalLock, setGlobalLock] = useState(false);
+  const [activeRunner, setActiveRunner] = useState(null); // who is in CS (0..3)
+  const [scannerIdx, setScannerIdx] = useState(null); // animated radar scan index
+  const [turnWaitTimes, setTurnWaitTimes] = useState([0, 0, 0, 0]);
+  const [ringLog, setRingLog] = useState([
+    "Circular Relay Track initialized. 4 runners ready. Bounded Waiting guarantee: Wait time ≤ 3 turns."
+  ]);
+  const [autoPlayRing, setAutoPlayRing] = useState(false);
+
+  const addRingLog = (msg) => setRingLog((p) => [msg, ...p.slice(0, 8)]);
+
+  const runnerRequestCS = (runnerId) => {
+    if (activeRunner === runnerId) return;
+
+    // waiting[i] = true; key = true;
+    setRingWaiting((prev) => {
+      const next = [...prev];
+      next[runnerId] = true;
+      return next;
+    });
+
+    if (!globalLock && activeRunner === null) {
+      // First to arrive claims lock via test_and_set
+      setGlobalLock(true);
       setRingWaiting((prev) => {
         const next = [...prev];
-        next[j] = false;
+        next[runnerId] = false;
         return next;
       });
-      setRingCurrentCS(j);
-      addRingLog(`Process P${idx} exited and passed entry baton DIRECTLY to waiting Process P${j}! (Bounded Waiting satisfied)`);
+      setActiveRunner(runnerId);
+      setTurnWaitTimes((prev) => prev.map((w, i) => (i === runnerId ? 0 : w)));
+      addRingLog(`🏃 Runner P${runnerId}: Raised hand (waiting[${runnerId}]=true). Lock was free; acquired lock and entered Track!`);
+    } else {
+      // Increments wait count for other runners
+      setTurnWaitTimes((prev) => prev.map((w, i) => (ringWaiting[i] ? w + 1 : w)));
+      addRingLog(`⏳ Runner P${runnerId}: waiting[${runnerId}] = true. Queued at station ${runnerId}.`);
     }
+  };
+
+  const runnerExitCS = (runnerId) => {
+    if (activeRunner !== runnerId) return;
+
+    // Scan circularly for next waiting runner: j = (i + 1) % n
+    let j = (runnerId + 1) % 4;
+    setScannerIdx(j);
+
+    // Animated scan progression
+    setTimeout(() => {
+      while (j !== runnerId && !ringWaiting[j]) {
+        j = (j + 1) % 4;
+      }
+      setScannerIdx(j);
+
+      if (j === runnerId) {
+        // No other runners are waiting! Safe to release global lock
+        setGlobalLock(false);
+        setActiveRunner(null);
+        setScannerIdx(null);
+        addRingLog(`🏁 Runner P${runnerId}: Exited Track. Scanned full circle — no other runners waiting. Global lock set to FALSE.`);
+      } else {
+        // DIRECT BATON PASSING:
+        // Exiting runner hands baton directly to Pj by setting waiting[j] = false!
+        // Notice: globalLock STAYS TRUE! No outsider can steal the track!
+        setRingWaiting((prev) => {
+          const next = [...prev];
+          next[j] = false;
+          return next;
+        });
+        setActiveRunner(j);
+        setTurnWaitTimes((prev) => prev.map((w, i) => (i === j ? 0 : ringWaiting[i] ? w + 1 : w)));
+        addRingLog(`🎯 Runner P${runnerId}: Exited and passed access baton DIRECTLY to waiting Runner P${j} (waiting[${j}]=false)! Global lock remains true.`);
+      }
+    }, 450);
   };
 
   const resetRing = () => {
     setRingWaiting([false, false, false, false]);
-    setRingLock(false);
-    setRingCurrentCS(null);
-    setRingLog(["Circular Ring Reset."]);
+    setGlobalLock(false);
+    setActiveRunner(null);
+    setScannerIdx(null);
+    setTurnWaitTimes([0, 0, 0, 0]);
+    setAutoPlayRing(false);
+    setRingLog(["Circular Track reset."]);
   };
+
+  // Auto-play relay track
+  useEffect(() => {
+    let timer = null;
+    if (autoPlayRing) {
+      timer = setInterval(() => {
+        if (activeRunner !== null) {
+          runnerExitCS(activeRunner);
+        } else {
+          // Random runners request
+          const unserved = [0, 1, 2, 3].filter((i) => ringWaiting[i]);
+          if (unserved.length > 0) {
+            runnerRequestCS(unserved[0]);
+          } else {
+            const nextR = Math.floor(Math.random() * 4);
+            runnerRequestCS(nextR);
+          }
+        }
+      }, 1600);
+    }
+    return () => clearInterval(timer);
+  }, [autoPlayRing, activeRunner, ringWaiting, globalLock]);
 
   return (
     <div style={{ fontFamily: FONT, color: "#000000", maxWidth: 1220, margin: "0 auto", padding: "0.5rem" }}>
       {/* ── Sub Navigation Tabs ── */}
       <div style={{ display: "flex", gap: "0.75rem", marginBottom: "1.5rem", flexWrap: "wrap" }}>
         {[
-          { id: "tas", label: "⚙️ 1. Test-and-Set (test_and_set) Instruction" },
-          { id: "cas", label: "🔄 2. Compare-and-Swap (CAS / CMPXCHG)" },
-          { id: "bounded", label: "🎯 3. Bounded-Waiting Algorithm with Hardware" }
+          { id: "tas", label: "🚪 1. Test-and-Set (Restroom Latch & Starvation Analogy)" },
+          { id: "cas", label: "🔑 2. Swap & Compare-and-Swap (Vault Key Exchange)" },
+          { id: "bounded", label: "🏃 3. Bounded-Waiting Algorithm 3 (Relay Baton Passing)" }
         ].map((tab) => (
           <button
             key={tab.id}
@@ -163,7 +304,7 @@ export default function SyncHardware() {
               border: "2px solid #000000",
               borderRadius: 8,
               padding: "0.6rem 1.25rem",
-              fontSize: "14px",
+              fontSize: "13px",
               fontWeight: 800,
               cursor: "pointer",
               transition: "all 0.15s ease",
@@ -176,210 +317,266 @@ export default function SyncHardware() {
       </div>
 
       {/* ══════════════════════════════════════════════════════════════════════
-          TAB 1: TEST-AND-SET (TAS)
+          TAB 1: TEST-AND-SET (TAS) WITH AIRPLANE RESTROOM ANALOGY
           ══════════════════════════════════════════════════════════════════════ */}
       {activeTab === "tas" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+          {/* Header Banner */}
           <div style={{ background: "#fefce8", border: "2px solid #000000", borderRadius: 12, padding: "1.25rem" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "0.5rem" }}>
-              <span style={{ fontSize: "1.5rem" }}>⚡</span>
-              <h2 style={{ fontSize: "18px", fontWeight: 900, margin: 0 }}>
-                Hardware Atomicity: The Test-and-Set (TAS) Primitive
-              </h2>
+              <span style={{ fontSize: "1.6rem" }}>⚡</span>
+              <div>
+                <h2 style={{ fontSize: "18px", fontWeight: 900, margin: 0 }}>
+                  Test-and-Set (`test_and_set`): The Airplane Restroom Latch Analogy
+                </h2>
+                <div style={{ fontSize: "13px", color: "#854d0e", fontWeight: 700 }}>
+                  Atomic Instruction: Reads previous state and sets to 1 in a single indivisible memory bus cycle.
+                </div>
+              </div>
             </div>
-            <p style={{ fontSize: "14px", lineHeight: 1.6, margin: 0 }}>
-              Software solutions struggle because read and write instructions can be interrupted mid-flight.
-              Modern CPUs solve this by providing special <strong>atomic machine instructions</strong> (executed in a single indivisible memory bus cycle).
-              The classic instruction is <code style={{ background: "#ffffff", padding: "2px 6px", border: "1px solid #000000", borderRadius: 4 }}>test_and_set(&lock)</code>:
-              it returns the <em>original value</em> and sets the lock to <em>true</em> in one clock cycle!
+            <p style={{ fontSize: "14px", lineHeight: 1.6, margin: 0, color: "#1f2937" }}>
+              Think of an airplane restroom door. When you twist the latch bolt, you do two things in one physical motion:
+              <strong> 1) You feel whether it was already locked</strong>, and <strong>2) You lock it behind you</strong>.
+              If it was VACANT (0), you enter! If it was already OCCUPIED (1), your attempt fails and you must wait in the aisle.
+              <br />
+              <strong style={{ color: "#dc2626" }}>The Fatal Flaw:</strong> When the door is unlocked, waiting passengers race to grab the latch.
+              One lucky passenger can repeatedly grab it while another starves indefinitely!
             </p>
           </div>
 
-          {/* Central Bus & Lock Monitor */}
+          {/* Interactive 3D Restroom & Bus Visualizer */}
           <div style={{
             background: "#ffffff",
-            border: "3px solid #000000",
+            border: "2px solid #000000",
             borderRadius: 14,
             padding: "1.25rem",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: "1rem"
+            boxShadow: "4px 4px 0px #000000",
+            display: "grid",
+            gridTemplateColumns: "1.2fr 1fr",
+            gap: "1.25rem",
+            alignItems: "center"
           }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+            {/* Visual Airplane Restroom Booth */}
+            <div style={{
+              background: "#f8fafc",
+              border: "2px solid #000000",
+              borderRadius: 12,
+              padding: "1.25rem",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              position: "relative",
+              minHeight: "260px",
+              justifyContent: "center"
+            }}>
+              {/* Door Sign & Latch Indicator */}
               <div style={{
-                width: 56,
-                height: 56,
-                borderRadius: 12,
+                display: "flex",
+                alignItems: "center",
+                gap: "0.75rem",
                 background: tasLock ? "#fee2e2" : "#dcfce7",
-                border: "2px solid #000000",
+                border: `2px solid ${tasLock ? "#dc2626" : "#16a34a"}`,
+                borderRadius: 30,
+                padding: "0.45rem 1.25rem",
+                marginBottom: "1rem",
+                transition: "all 0.3s ease",
+                boxShadow: "2px 2px 0px #000000"
+              }}>
+                <span style={{ fontSize: "1.4rem" }}>{tasLock ? "🔒" : "🔓"}</span>
+                <div>
+                  <div style={{ fontSize: "10px", fontWeight: 900, textTransform: "uppercase", color: "#64748b" }}>
+                    Physical Door Latch Bolt
+                  </div>
+                  <div style={{ fontSize: "16px", fontWeight: 900, color: tasLock ? "#991b1b" : "#166534" }}>
+                    {tasLock ? "OCCUPIED (lock = 1 / true)" : "VACANT (lock = 0 / false)"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Inside Restroom Chamber (Critical Section) */}
+              <div style={{
+                width: "90%",
+                height: "110px",
+                borderRadius: 10,
+                border: "2px dashed #000000",
+                background: activeOccupant !== null ? "#eff6ff" : "#ffffff",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                fontSize: "1.8rem"
+                flexDirection: "column",
+                transition: "all 0.3s ease"
               }}>
-                {tasLock ? "🔒" : "🔓"}
+                {activeOccupant !== null ? (
+                  <div style={{ textAlign: "center", animation: "bounce 0.4s ease" }}>
+                    <div style={{ fontSize: "2rem" }}>👤</div>
+                    <div style={{ fontWeight: 900, fontSize: "14px", color: "#1d4ed8" }}>
+                      Passenger P{activeOccupant} is Inside Restroom (Critical Section)
+                    </div>
+                    <div style={{ fontSize: "11px", color: "#64748b" }}>
+                      Exclusive private access guaranteed!
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ color: "#94a3b8", fontWeight: 800, fontSize: "13px" }}>
+                    [ Restroom is Vacant — Ready for test_and_set ]
+                  </div>
+                )}
               </div>
-              <div>
-                <div style={{ fontSize: "12px", fontWeight: 900, textTransform: "uppercase", color: "#64748b" }}>
-                  Hardware Memory Bus Register
-                </div>
-                <div style={{ fontSize: "18px", fontWeight: 900 }}>
-                  Shared Lock Variable: <code style={{ color: tasLock ? "#dc2626" : "#16a34a" }}>boolean lock = {tasLock ? "true (1)" : "false (0)"}</code>
-                </div>
+
+              {/* Bus Atomic Pulse Bar */}
+              <div style={{
+                marginTop: "0.85rem",
+                width: "90%",
+                background: tasBusState === "READ_MODIFY_WRITE" ? "#fde047" : "#e2e8f0",
+                border: "1.5px solid #000000",
+                borderRadius: 6,
+                padding: "0.35rem 0.6rem",
+                fontSize: "11px",
+                fontWeight: 800,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                transition: "background 0.2s ease"
+              }}>
+                <span>Hardware Bus Line LOCK#</span>
+                <span style={{ color: tasBusState === "READ_MODIFY_WRITE" ? "#b45309" : "#475569" }}>
+                  {tasBusState === "READ_MODIFY_WRITE" ? "⚡ ATOMIC MEMORY BUS LOCKED (1 CYCLE)" : "BUS IDLE"}
+                </span>
               </div>
             </div>
 
-            <button
-              onClick={resetTAS}
-              style={{
-                background: "#f1f5f9",
-                border: "2px solid #000000",
-                borderRadius: 8,
-                padding: "0.45rem 1rem",
-                fontSize: "13px",
-                fontWeight: 800,
-                cursor: "pointer"
-              }}
-            >
-              ↺ Reset Hardware
-            </button>
+            {/* 3 Competing Passengers / Cores */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+              <div style={{ fontSize: "13px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.06em", color: "#64748b" }}>
+                Waiting Aisle: 3 Competing Passengers (CPU Cores)
+              </div>
+
+              {[0, 1, 2].map((pid) => {
+                const isInside = activeOccupant === pid;
+                const isWaiting = waitingCores[pid];
+                const starvCount = starvationCounts[pid];
+                const isStarved = starvCount >= 4;
+
+                return (
+                  <div
+                    key={pid}
+                    style={{
+                      background: isInside ? "#eff6ff" : isStarved ? "#fef2f2" : "#ffffff",
+                      border: isInside ? "2px solid #2563eb" : isStarved ? "2px solid #dc2626" : "1.5px solid #000000",
+                      borderRadius: 10,
+                      padding: "0.75rem",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      boxShadow: isInside ? "3px 3px 0px #2563eb" : "2px 2px 0px #000000",
+                      transition: "all 0.2s"
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                        <span style={{ fontSize: "1.2rem" }}>{pid === 0 ? "👑" : pid === 1 ? "🏃" : "🚶"}</span>
+                        <span style={{ fontWeight: 900, fontSize: "13px" }}>
+                          Passenger P{pid} {pid === 0 ? "(VIP Core)" : pid === 2 ? "(Unlucky Core)" : "(Normal Core)"}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "11px", color: isInside ? "#1d4ed8" : isWaiting ? "#d97706" : "#64748b", marginTop: "2px" }}>
+                        Status: <strong>{isInside ? "INSIDE CS" : isWaiting ? "SPINNING in aisle (while loop)" : "IDLE"}</strong>
+                      </div>
+                      <div style={{ fontSize: "10px", color: isStarved ? "#dc2626" : "#64748b", fontWeight: 700, marginTop: "1px" }}>
+                        Starved Count: {starvCount} turns missed {isStarved ? "⚠️ STARVATION DETECTED!" : ""}
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", gap: "0.35rem" }}>
+                      <button
+                        onClick={() => requestTAS(pid)}
+                        disabled={isInside}
+                        style={{
+                          background: isInside ? "#e2e8f0" : "#000000",
+                          color: isInside ? "#94a3b8" : "#ffffff",
+                          border: "1.5px solid #000000",
+                          borderRadius: 6,
+                          padding: "0.35rem 0.65rem",
+                          fontSize: "11px",
+                          fontWeight: 800,
+                          cursor: isInside ? "not-allowed" : "pointer"
+                        }}
+                      >
+                        Turn Latch 🚪
+                      </button>
+                      <button
+                        onClick={() => releaseTAS(pid)}
+                        disabled={!isInside}
+                        style={{
+                          background: isInside ? "#16a34a" : "#f1f5f9",
+                          color: isInside ? "#ffffff" : "#94a3b8",
+                          border: "1.5px solid #000000",
+                          borderRadius: 6,
+                          padding: "0.35rem 0.65rem",
+                          fontSize: "11px",
+                          fontWeight: 800,
+                          cursor: isInside ? "pointer" : "not-allowed"
+                        }}
+                      >
+                        Exit 🔓
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Core 0 & Core 1 Multi-Core Arena */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "1.25rem" }}>
-            {coreStates.map((core, idx) => (
-              <div
-                key={core.id}
+          {/* Controls & Starvation Warning */}
+          <div style={{
+            background: "#ffffff",
+            border: "2px solid #000000",
+            borderRadius: 12,
+            padding: "1rem 1.25rem",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "0.75rem"
+          }}>
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <button
+                onClick={() => setAutoPlayTAS(!autoPlayTAS)}
                 style={{
-                  background: core.state === "in_cs" ? "#eff6ff" : core.state === "spinning" ? "#fffbeb" : "#ffffff",
-                  border: core.state === "in_cs" ? "3px solid #2563eb" : core.state === "spinning" ? "2px solid #d97706" : "2px solid #000000",
-                  borderRadius: 12,
-                  padding: "1.25rem",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.75rem"
+                  background: autoPlayTAS ? "#ea580c" : "#2563eb",
+                  color: "#ffffff",
+                  border: "2px solid #000000",
+                  borderRadius: 8,
+                  padding: "0.45rem 1rem",
+                  fontSize: "13px",
+                  fontWeight: 900,
+                  cursor: "pointer"
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <span style={{ fontSize: "1.4rem" }}>🖥️</span>
-                    <span style={{ fontSize: "16px", fontWeight: 900 }}>{core.name} (CPU Thread)</span>
-                  </div>
-                  <span style={{
-                    fontSize: "11px",
-                    fontWeight: 900,
-                    padding: "0.2rem 0.6rem",
-                    borderRadius: 6,
-                    border: "1px solid #000000",
-                    background: core.state === "in_cs" ? "#2563eb" : core.state === "spinning" ? "#fef3c7" : "#f1f5f9",
-                    color: core.state === "in_cs" ? "#ffffff" : core.state === "spinning" ? "#92400e" : "#000000"
-                  }}>
-                    {core.state === "in_cs" ? "INSIDE CRITICAL SECTION" : core.state === "spinning" ? "SPINNING (BUSY-WAIT)" : "IDLE"}
-                  </span>
-                </div>
-
-                {/* TAS Code for Core */}
-                <pre style={{
-                  background: "#0f172a",
-                  color: "#cbd5e1",
-                  padding: "0.85rem",
+                {autoPlayTAS ? "⏸ Pause Latch Race" : "▶ Auto Simulate Random Latch Race"}
+              </button>
+              <button
+                onClick={resetTAS}
+                style={{
+                  background: "#f1f5f9",
+                  border: "2px solid #000000",
                   borderRadius: 8,
-                  border: "1.5px solid #000000",
-                  fontFamily: "monospace",
-                  fontSize: "12px",
-                  lineHeight: 1.6,
-                  margin: 0
-                }}>
-{`do {
-    // 1. Indivisible atomic hardware instruction
-`}
-<span style={{
-  background: core.state === "spinning" ? "#78350f" : "transparent",
-  color: core.state === "spinning" ? "#fef08a" : "#38bdf8",
-  padding: "1px 4px",
-  borderRadius: 4,
-  display: "block"
-}}>
-{`    while (test_and_set(&lock)); // spin`}
-</span>
-<span style={{
-  background: core.state === "in_cs" ? "#1e40af" : "transparent",
-  color: core.state === "in_cs" ? "#93c5fd" : "#60a5fa",
-  fontWeight: 700,
-  padding: "1px 4px",
-  borderRadius: 4,
-  display: "block"
-}}>
-{`    /* CRITICAL SECTION */`}
-</span>
-<span style={{ color: "#4ade80", display: "block" }}>
-{`    lock = false; // 2. Release`}
-</span>
-{`    /* Remainder Section */
-} while (true);`}
-                </pre>
+                  padding: "0.45rem 0.85rem",
+                  fontSize: "13px",
+                  fontWeight: 800,
+                  cursor: "pointer"
+                }}
+              >
+                ↺ Reset
+              </button>
+            </div>
 
-                {/* Actions */}
-                <div style={{ display: "flex", gap: "0.5rem" }}>
-                  <button
-                    onClick={() => handleCoreTAS(idx)}
-                    disabled={core.state === "in_cs"}
-                    style={{
-                      flex: 1,
-                      background: core.state === "in_cs" ? "#e2e8f0" : "#2563eb",
-                      color: core.state === "in_cs" ? "#94a3b8" : "#ffffff",
-                      border: "2px solid #000000",
-                      borderRadius: 8,
-                      padding: "0.5rem",
-                      fontSize: "13px",
-                      fontWeight: 800,
-                      cursor: core.state === "in_cs" ? "not-allowed" : "pointer"
-                    }}
-                  >
-                    Execute test_and_set(&lock) ⚡
-                  </button>
-                  <button
-                    onClick={() => handleCoreRelease(idx)}
-                    disabled={core.state !== "in_cs"}
-                    style={{
-                      background: core.state === "in_cs" ? "#16a34a" : "#f1f5f9",
-                      color: core.state === "in_cs" ? "#ffffff" : "#94a3b8",
-                      border: "2px solid #000000",
-                      borderRadius: 8,
-                      padding: "0.5rem 0.85rem",
-                      fontSize: "13px",
-                      fontWeight: 800,
-                      cursor: core.state === "in_cs" ? "pointer" : "not-allowed"
-                    }}
-                  >
-                    Release lock 🔓
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Evaluation of Simple TestAndSet */}
-          <div style={{ background: "#ffffff", border: "2px solid #000000", borderRadius: 12, padding: "1.25rem" }}>
-            <h3 style={{ fontSize: "15px", fontWeight: 900, marginBottom: "0.5rem" }}>
-              ⚠️ Critical Analysis: Does Simple TestAndSet Satisfy All 3 Criteria?
-            </h3>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "0.75rem", fontSize: "13px" }}>
-              <div style={{ background: "#f0fdf4", border: "1px solid #16a34a", padding: "0.6rem", borderRadius: 8 }}>
-                <strong>✅ Mutual Exclusion:</strong> Guaranteed. Because <code style={{ fontWeight: 800 }}>test_and_set</code> is atomic, exactly one thread can receive <code style={{ fontWeight: 800 }}>false</code> when lock was 0.
-              </div>
-              <div style={{ background: "#f0fdf4", border: "1px solid #16a34a", padding: "0.6rem", borderRadius: 8 }}>
-                <strong>✅ Progress:</strong> Guaranteed. When lock is released (<code style={{ fontWeight: 800 }}>lock=false</code>), the next core to execute TAS immediately claims it.
-              </div>
-              <div style={{ background: "#fef2f2", border: "1px solid #dc2626", padding: "0.6rem", borderRadius: 8 }}>
-                <strong>❌ Bounded Waiting: FAILS!</strong> A process waiting in the <code style={{ fontWeight: 800 }}>while</code> loop might spin indefinitely if another core repeatedly snatches the lock. Starvation is possible!
-              </div>
+            <div style={{ fontSize: "12px", color: "#dc2626", fontWeight: 800 }}>
+              ⚠️ Why Bounded Waiting FAILS: Cores race randomly on release. No FIFO guarantee!
             </div>
           </div>
 
-          {/* Event Log */}
+          {/* Trace Log */}
           <div style={{
             background: "#f8fafc",
             border: "1.5px solid #cbd5e1",
@@ -394,7 +591,7 @@ export default function SyncHardware() {
             gap: "0.2rem"
           }}>
             {tasLog.map((l, i) => (
-              <div key={i} style={{ color: i === 0 ? "#000" : "#64748b" }}>
+              <div key={i} style={{ color: i === 0 ? "#0f172a" : "#64748b", fontWeight: i === 0 ? 800 : 400 }}>
                 › {l}
               </div>
             ))}
@@ -403,305 +600,609 @@ export default function SyncHardware() {
       )}
 
       {/* ══════════════════════════════════════════════════════════════════════
-          TAB 2: COMPARE-AND-SWAP (CAS)
+          TAB 2: SWAP & COMPARE-AND-SWAP (CAS) — Vault Key Token Exchange
           ══════════════════════════════════════════════════════════════════════ */}
       {activeTab === "cas" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-          <div style={{ background: "#f0fdf4", border: "2px solid #000000", borderRadius: 12, padding: "1.25rem" }}>
+          {/* Header Banner */}
+          <div style={{ background: "#eff6ff", border: "2px solid #000000", borderRadius: 12, padding: "1.25rem" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "0.5rem" }}>
-              <span style={{ fontSize: "1.5rem" }}>🔄</span>
-              <h2 style={{ fontSize: "18px", fontWeight: 900, margin: 0 }}>
-                Compare-and-Swap (CAS / CMPXCHG): The Foundation of Lock-Free Algorithms
-              </h2>
+              <span style={{ fontSize: "1.6rem" }}>🔑</span>
+              <div>
+                <h2 style={{ fontSize: "18px", fontWeight: 900, margin: 0 }}>
+                  Hardware `swap()` &amp; `compare_and_swap()`: The Safe Vault Key Exchange
+                </h2>
+                <div style={{ fontSize: "13px", color: "#1d4ed8", fontWeight: 700 }}>
+                  Indivisible swap of two words in memory or conditional compare-and-swap.
+                </div>
+              </div>
             </div>
-            <p style={{ fontSize: "14px", lineHeight: 1.6, margin: 0 }}>
-              The <code style={{ background: "#ffffff", padding: "2px 6px", border: "1px solid #000000", borderRadius: 4 }}>compare_and_swap(&value, expected, new_value)</code> instruction
-              operates on three operands: it checks if the current memory content equals <code style={{ fontWeight: 800 }}>expected</code>; only if true does it swap in <code style={{ fontWeight: 800 }}>new_value</code>.
-              It always returns the <strong>original value</strong> before any swap.
+            <p style={{ fontSize: "14px", lineHeight: 1.6, margin: 0, color: "#1f2937" }}>
+              <strong>The Swap Analogy:</strong> Each core carries a red key (`key = true` / locked).
+              In the bank vault door, there is a shared lock slot (`lock = false` / unlocked).
+              In one atomic motion, the core swaps its red key into the slot and takes out whatever was in the slot!
+              If the core's hand now holds `false`, it unlocks the vault and enters.
+              Any competing core doing a swap will exchange `true` for `true`, keeping its key `true`, and remains spinning outside!
             </p>
-          </div>
 
-          {/* Interactive CAS Playground */}
-          <div style={{ background: "#ffffff", border: "2px solid #000000", borderRadius: 12, padding: "1.25rem" }}>
-            <h3 style={{ fontSize: "16px", fontWeight: 900, marginBottom: "1rem" }}>
-              🧪 Interactive CAS Instruction Tester
-            </h3>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem", marginBottom: "1.25rem" }}>
-              {/* Memory Address Value */}
-              <div style={{ background: "#eff6ff", border: "2px solid #000000", borderRadius: 10, padding: "1rem" }}>
-                <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", color: "#64748b" }}>
-                  Current Memory Value
-                </div>
-                <div style={{ fontSize: "18px", fontWeight: 800, margin: "0.25rem 0" }}>
-                  *value = <span style={{ fontSize: "2rem", color: "#2563eb", fontWeight: 900 }}>{casValue}</span>
-                </div>
-                <div style={{ fontSize: "12px", color: "#64748b" }}>
-                  (0 = unlocked, 1 = locked)
-                </div>
-              </div>
-
-              {/* Expected Value Input */}
-              <div style={{ background: "#f8fafc", border: "2px solid #000000", borderRadius: 10, padding: "1rem" }}>
-                <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", color: "#64748b" }}>
-                  Param 1: expected
-                </div>
-                <input
-                  type="number"
-                  value={expectedVal}
-                  onChange={(e) => setExpectedVal(Number(e.target.value))}
-                  style={{
-                    width: "100%",
-                    fontSize: "1.5rem",
-                    fontWeight: 900,
-                    padding: "0.35rem",
-                    marginTop: "0.35rem",
-                    border: "2px solid #000000",
-                    borderRadius: 6,
-                    fontFamily: FONT
-                  }}
-                />
-                <div style={{ fontSize: "12px", color: "#64748b", marginTop: "0.25rem" }}>
-                  Value CPU expects to find
-                </div>
-              </div>
-
-              {/* New Value Input */}
-              <div style={{ background: "#f8fafc", border: "2px solid #000000", borderRadius: 10, padding: "1rem" }}>
-                <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", color: "#64748b" }}>
-                  Param 2: new_value
-                </div>
-                <input
-                  type="number"
-                  value={newVal}
-                  onChange={(e) => setNewVal(Number(e.target.value))}
-                  style={{
-                    width: "100%",
-                    fontSize: "1.5rem",
-                    fontWeight: 900,
-                    padding: "0.35rem",
-                    marginTop: "0.35rem",
-                    border: "2px solid #000000",
-                    borderRadius: 6,
-                    fontFamily: FONT
-                  }}
-                />
-                <div style={{ fontSize: "12px", color: "#64748b", marginTop: "0.25rem" }}>
-                  Value to write if match
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+            {/* Sub Mode Toggle */}
+            <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.85rem" }}>
               <button
-                onClick={runCAS}
+                onClick={() => setSubModeCAS("swap")}
                 style={{
-                  background: "#16a34a",
-                  color: "#ffffff",
-                  border: "2px solid #000000",
-                  borderRadius: 8,
-                  padding: "0.6rem 1.5rem",
-                  fontSize: "14px",
-                  fontWeight: 900,
-                  cursor: "pointer"
-                }}
-              >
-                Execute atomic compare_and_swap(&value, {expectedVal}, {newVal}) ⚡
-              </button>
-              <button
-                onClick={() => { setCasValue(0); setCasResult(null); }}
-                style={{
-                  background: "#f1f5f9",
-                  border: "2px solid #000000",
-                  borderRadius: 8,
-                  padding: "0.6rem 1rem",
-                  fontSize: "13px",
+                  background: subModeCAS === "swap" ? "#000000" : "#ffffff",
+                  color: subModeCAS === "swap" ? "#ffffff" : "#000000",
+                  border: "1.5px solid #000000",
+                  borderRadius: 6,
+                  padding: "0.35rem 0.85rem",
+                  fontSize: "12px",
                   fontWeight: 800,
                   cursor: "pointer"
                 }}
               >
-                Reset *value = 0
+                1. Classic Hardware swap(&amp;lock, &amp;key)
+              </button>
+              <button
+                onClick={() => setSubModeCAS("cas_counter")}
+                style={{
+                  background: subModeCAS === "cas_counter" ? "#000000" : "#ffffff",
+                  color: subModeCAS === "cas_counter" ? "#ffffff" : "#000000",
+                  border: "1.5px solid #000000",
+                  borderRadius: 6,
+                  padding: "0.35rem 0.85rem",
+                  fontSize: "12px",
+                  fontWeight: 800,
+                  cursor: "pointer"
+                }}
+              >
+                2. Modern Lock-Free Counter with CAS (CMPXCHG)
               </button>
             </div>
+          </div>
 
-            {/* Result Box */}
-            {casResult && (
+          {/* Submode 1: Hardware Swap Key Exchange */}
+          {subModeCAS === "swap" && (
+            <div style={{
+              background: "#ffffff",
+              border: "2px solid #000000",
+              borderRadius: 14,
+              padding: "1.25rem",
+              boxShadow: "4px 4px 0px #000000",
+              display: "flex",
+              flexDirection: "column",
+              gap: "1.25rem"
+            }}>
+              {/* Vault Chamber & Keyhole */}
               <div style={{
-                marginTop: "1rem",
-                padding: "0.85rem 1.25rem",
-                borderRadius: 8,
+                background: "#f8fafc",
                 border: "2px solid #000000",
-                background: casResult.success ? "#dcfce7" : "#fee2e2",
-                color: casResult.success ? "#166534" : "#991b1b"
+                borderRadius: 12,
+                padding: "1.25rem",
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: "1rem",
+                alignItems: "center"
               }}>
-                <div style={{ fontWeight: 900, fontSize: "14px", marginBottom: "0.2rem" }}>
-                  Returned Original Value: {casResult.returned}
+                {/* Central Keyhole in Vault */}
+                <div style={{
+                  background: "#ffffff",
+                  border: "2px solid #000000",
+                  borderRadius: 10,
+                  padding: "1rem",
+                  textAlign: "center",
+                  position: "relative",
+                  boxShadow: "2px 2px 0px #000000"
+                }}>
+                  <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", color: "#64748b" }}>
+                    Shared Memory Slot: &amp;lock
+                  </div>
+                  <div style={{ fontSize: "2.4rem", margin: "0.3rem 0" }}>
+                    {sharedLockVal ? "🔒" : "🗝️"}
+                  </div>
+                  <div style={{
+                    fontSize: "15px",
+                    fontWeight: 900,
+                    color: sharedLockVal ? "#dc2626" : "#16a34a",
+                    background: sharedLockVal ? "#fee2e2" : "#dcfce7",
+                    padding: "0.25rem 0.6rem",
+                    borderRadius: 6,
+                    display: "inline-block",
+                    border: "1px solid #000000"
+                  }}>
+                    lock = {sharedLockVal ? "true (Vault Locked)" : "false (Golden Key Ready)"}
+                  </div>
                 </div>
-                <div style={{ fontSize: "13px", fontWeight: 700 }}>
-                  {casResult.desc}
+
+                {/* Vault Interior (Critical Section) */}
+                <div style={{
+                  border: "2px dashed #000000",
+                  borderRadius: 10,
+                  padding: "1rem",
+                  background: swapHolder !== null ? "#eff6ff" : "#ffffff",
+                  minHeight: "110px",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center"
+                }}>
+                  <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", color: "#64748b" }}>
+                    Protected Vault Interior (CS)
+                  </div>
+                  {swapHolder !== null ? (
+                    <div style={{ textAlign: "center", marginTop: "0.25rem" }}>
+                      <span style={{ fontSize: "1.8rem" }}>🏆</span>
+                      <div style={{ fontWeight: 900, fontSize: "14px", color: "#1d4ed8" }}>
+                        Core {swapHolder} is safely executing inside Vault!
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ color: "#94a3b8", fontSize: "13px", fontWeight: 800, marginTop: "0.25rem" }}>
+                      [ Vault is Empty ]
+                    </div>
+                  )}
                 </div>
               </div>
-            )}
-          </div>
 
-          {/* C Implementation Comparison */}
-          <div style={{ background: "#ffffff", border: "2px solid #000000", borderRadius: 12, padding: "1.25rem" }}>
-            <h3 style={{ fontSize: "15px", fontWeight: 900, marginBottom: "0.5rem" }}>
-              Mutual Exclusion Lock Using CAS
-            </h3>
-            <pre style={{
-              background: "#0f172a",
-              color: "#38bdf8",
-              padding: "1rem",
-              borderRadius: 8,
-              border: "1.5px solid #000000",
-              fontFamily: "monospace",
-              fontSize: "13px",
-              lineHeight: 1.6,
-              margin: 0
+              {/* Core 0 & Core 1 Hands holding Keys */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+                {[0, 1].map((cid) => {
+                  const isInside = swapHolder === cid;
+                  const keyVal = coreKeys[cid];
+
+                  return (
+                    <div
+                      key={cid}
+                      style={{
+                        background: isInside ? "#eff6ff" : "#ffffff",
+                        border: isInside ? "2px solid #2563eb" : "1.5px solid #000000",
+                        borderRadius: 10,
+                        padding: "1rem",
+                        boxShadow: "2px 2px 0px #000000",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "0.5rem"
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontWeight: 900, fontSize: "14px" }}>
+                          🖥️ CPU Core {cid}
+                        </span>
+                        <span style={{
+                          fontSize: "11px",
+                          fontWeight: 800,
+                          padding: "2px 6px",
+                          borderRadius: 4,
+                          background: isInside ? "#2563eb" : "#f1f5f9",
+                          color: isInside ? "#ffffff" : "#000000",
+                          border: "1px solid #000000"
+                        }}>
+                          {isInside ? "INSIDE VAULT" : keyVal ? "SPINNING (key==true)" : "READY"}
+                        </span>
+                      </div>
+
+                      {/* Key in hand */}
+                      <div style={{
+                        background: keyVal ? "#fef2f2" : "#f0fdf4",
+                        border: `1.5px solid ${keyVal ? "#dc2626" : "#16a34a"}`,
+                        borderRadius: 6,
+                        padding: "0.4rem 0.6rem",
+                        fontSize: "12px",
+                        fontWeight: 800,
+                        color: keyVal ? "#991b1b" : "#166534"
+                      }}>
+                        Private Key in Register: <strong>key = {keyVal ? "true (Red Key)" : "false (Golden Key!)"}</strong>
+                      </div>
+
+                      {/* Code Snippet for Core */}
+                      <pre style={{
+                        background: "#0f172a",
+                        color: "#cbd5e1",
+                        padding: "0.6rem",
+                        borderRadius: 6,
+                        fontFamily: "monospace",
+                        fontSize: "11px",
+                        lineHeight: 1.5,
+                        margin: 0
+                      }}>
+{`key = true;
+while (key == true)
+    swap(&lock, &key);
+/* CRITICAL SECTION */
+lock = false;`}
+                      </pre>
+
+                      <div style={{ display: "flex", gap: "0.4rem", marginTop: "0.25rem" }}>
+                        <button
+                          onClick={() => executeHardwareSwap(cid)}
+                          disabled={isInside}
+                          style={{
+                            flex: 1,
+                            background: isInside ? "#e2e8f0" : "#000000",
+                            color: isInside ? "#94a3b8" : "#ffffff",
+                            border: "1.5px solid #000000",
+                            borderRadius: 6,
+                            padding: "0.45rem",
+                            fontSize: "12px",
+                            fontWeight: 800,
+                            cursor: isInside ? "not-allowed" : "pointer"
+                          }}
+                        >
+                          Execute swap(&amp;lock, &amp;key) 🔄
+                        </button>
+                        <button
+                          onClick={() => releaseSwap(cid)}
+                          disabled={!isInside}
+                          style={{
+                            background: isInside ? "#16a34a" : "#f1f5f9",
+                            color: isInside ? "#ffffff" : "#94a3b8",
+                            border: "1.5px solid #000000",
+                            borderRadius: 6,
+                            padding: "0.45rem 0.75rem",
+                            fontSize: "12px",
+                            fontWeight: 800,
+                            cursor: isInside ? "pointer" : "not-allowed"
+                          }}
+                        >
+                          Exit 🔓
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Swap Event Log */}
+              <div style={{
+                background: "#f8fafc",
+                border: "1.5px solid #cbd5e1",
+                borderRadius: 8,
+                padding: "0.6rem 0.85rem",
+                maxHeight: "90px",
+                overflowY: "auto",
+                fontFamily: "monospace",
+                fontSize: "12px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.2rem"
+              }}>
+                {swapLog.map((l, i) => (
+                  <div key={i} style={{ color: i === 0 ? "#0f172a" : "#64748b" }}>› {l}</div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Submode 2: Lock-Free CAS (CMPXCHG) Counter */}
+          {subModeCAS === "cas_counter" && (
+            <div style={{
+              background: "#ffffff",
+              border: "2px solid #000000",
+              borderRadius: 14,
+              padding: "1.25rem",
+              boxShadow: "4px 4px 0px #000000",
+              display: "flex",
+              flexDirection: "column",
+              gap: "1.25rem"
             }}>
-{`// Shared variable initialized to 0
-int lock = 0;
+              <div>
+                <h3 style={{ fontSize: "16px", fontWeight: 900, margin: "0 0 0.35rem 0" }}>
+                  Lock-Free Atomic Bank Counter using CAS (compare_and_swap)
+                </h3>
+                <p style={{ fontSize: "13px", lineHeight: 1.5, margin: 0, color: "#475569" }}>
+                  Modern operating systems avoid heavy mutexes by using lock-free loops.
+                  A thread reads the balance, computes the new total, and issues a single atomic <code style={{ color: "#000", fontWeight: 800 }}>compare_and_swap(&amp;balance, old, new)</code>.
+                  If another thread sneaked in and modified the balance, CAS safely fails and the thread retries!
+                </p>
+              </div>
 
-void acquire_lock() {
-    // Repeatedly compare lock to 0. If 0, atomically set to 1 and exit loop!
-    while (compare_and_swap(&lock, 0, 1) != 0);
-}
+              {/* Shared Bank Balance Box */}
+              <div style={{
+                background: "#f0fdf4",
+                border: "2px solid #16a34a",
+                borderRadius: 10,
+                padding: "1rem",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center"
+              }}>
+                <div>
+                  <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", color: "#166534" }}>
+                    Shared RAM Address: int balance
+                  </div>
+                  <div style={{ fontSize: "2.4rem", fontWeight: 900, color: "#166534" }}>
+                    ${casBalance}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "0.5rem" }}>
+                  <button
+                    onClick={() => attemptCasDeposit(1, 25)}
+                    style={{
+                      background: "#2563eb",
+                      color: "#ffffff",
+                      border: "1.5px solid #000000",
+                      borderRadius: 6,
+                      padding: "0.5rem 1rem",
+                      fontSize: "13px",
+                      fontWeight: 800,
+                      cursor: "pointer"
+                    }}
+                  >
+                    Thread 1: Deposit $25 via CAS ⚡
+                  </button>
+                  <button
+                    onClick={() => attemptCasDeposit(2, 50)}
+                    style={{
+                      background: "#7c3aed",
+                      color: "#ffffff",
+                      border: "1.5px solid #000000",
+                      borderRadius: 6,
+                      padding: "0.5rem 1rem",
+                      fontSize: "13px",
+                      fontWeight: 800,
+                      cursor: "pointer"
+                    }}
+                  >
+                    Thread 2: Deposit $50 via CAS ⚡
+                  </button>
+                </div>
+              </div>
 
-void release_lock() {
-    lock = 0;
+              {/* C Code for Lock-Free Loop */}
+              <pre style={{
+                background: "#0f172a",
+                color: "#38bdf8",
+                padding: "0.85rem",
+                borderRadius: 8,
+                border: "1.5px solid #000000",
+                fontFamily: "monospace",
+                fontSize: "12px",
+                lineHeight: 1.6,
+                margin: 0
+              }}>
+{`void deposit(int amount) {
+    int expected, new_value;
+    do {
+        expected = balance;
+        new_value = expected + amount;
+    // Indivisible hardware atomic instruction:
+    } while (compare_and_swap(&balance, expected, new_value) != expected);
 }`}
-            </pre>
-          </div>
+              </pre>
+
+              {/* CAS History */}
+              <div style={{
+                background: "#f8fafc",
+                border: "1.5px solid #cbd5e1",
+                borderRadius: 8,
+                padding: "0.6rem 0.85rem",
+                maxHeight: "90px",
+                overflowY: "auto",
+                fontFamily: "monospace",
+                fontSize: "12px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.2rem"
+              }}>
+                {casHistory.length === 0 ? (
+                  <span style={{ color: "#94a3b8" }}>Click deposit above to see atomic compare_and_swap transactions.</span>
+                ) : (
+                  casHistory.map((h, i) => <div key={i}>› {h}</div>)
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* ══════════════════════════════════════════════════════════════════════
-          TAB 3: BOUNDED-WAITING WITH HARDWARE (ALGORITHM 3)
+          TAB 3: BOUNDED-WAITING ALGORITHM 3 — Circular Relay Baton Passing
           ══════════════════════════════════════════════════════════════════════ */}
       {activeTab === "bounded" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-          <div style={{ background: "#faf5ff", border: "2px solid #000000", borderRadius: 12, padding: "1.25rem" }}>
+          {/* Header Banner */}
+          <div style={{ background: "#f0fdf4", border: "2px solid #000000", borderRadius: 12, padding: "1.25rem" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "0.5rem" }}>
-              <span style={{ fontSize: "1.5rem" }}>🎯</span>
-              <h2 style={{ fontSize: "18px", fontWeight: 900, margin: 0 }}>
-                Satisfying Bounded Waiting: The Circular Token Ring Algorithm
-              </h2>
+              <span style={{ fontSize: "1.6rem" }}>🏃</span>
+              <div>
+                <h2 style={{ fontSize: "18px", fontWeight: 900, margin: 0 }}>
+                  Bounded-Waiting Algorithm 3: The Circular Relay Baton Hand-off
+                </h2>
+                <div style={{ fontSize: "13px", color: "#166534", fontWeight: 700 }}>
+                  Solves the starvation flaw of TAS! Every process waits at most (n - 1) turns.
+                </div>
+              </div>
             </div>
-            <p style={{ fontSize: "14px", lineHeight: 1.6, margin: 0 }}>
-              To satisfy <strong>Bounded Waiting</strong>, the OS maintains a shared boolean array <code style={{ background: "#ffffff", padding: "2px 6px", border: "1px solid #000000", borderRadius: 4 }}>boolean waiting[n]</code> and a global <code style={{ background: "#ffffff", padding: "2px 6px", border: "1px solid #000000", borderRadius: 4 }}>boolean lock</code>.
-              When a process leaves its critical section, it scans circularly: <code style={{ background: "#ffffff", padding: "2px 6px", border: "1px solid #000000", borderRadius: 4 }}>j = (i + 1) % n</code>.
-              If another process is waiting, it hands the entry baton directly by setting <code style={{ background: "#ffffff", padding: "2px 6px", border: "1px solid #000000", borderRadius: 4 }}>waiting[j] = false</code> without setting <code style={{ background: "#ffffff", padding: "2px 6px", border: "1px solid #000000", borderRadius: 4 }}>lock = false</code>!
-              Every process waits at most <strong>n - 1</strong> turns!
+            <p style={{ fontSize: "14px", lineHeight: 1.6, margin: 0, color: "#1f2937" }}>
+              In simple TAS, a process exiting the Critical Section blindly resets `lock = false`, allowing random cores to hijack the resource.
+              <strong> Algorithm 3 introduces the Circular Hand-off:</strong>
+              When Runner $P_i$ leaves the track, it does NOT release the lock to the public.
+              Instead, it scans clockwise around the circle ($j = (i + 1) \pmod n$).
+              The moment it finds a waiting runner with their hand raised (`waiting[j] == true`), it passes the golden baton <strong>directly to Runner $P_j$</strong>!
+              The global lock remains held, blocking outsiders, and guaranteeing zero starvation!
             </p>
           </div>
 
-          {/* Interactive Circular Ring of 4 Processes */}
-          <div style={{ background: "#ffffff", border: "2px solid #000000", borderRadius: 12, padding: "1.25rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", flexWrap: "wrap", gap: "0.5rem" }}>
-              <h3 style={{ fontSize: "16px", fontWeight: 900, margin: 0 }}>
-                Circular Process Ring (N = 4)
-              </h3>
-              <button
-                onClick={resetRing}
-                style={{
-                  background: "#f1f5f9",
-                  border: "2px solid #000000",
-                  borderRadius: 8,
-                  padding: "0.35rem 0.85rem",
-                  fontSize: "13px",
-                  fontWeight: 800,
-                  cursor: "pointer"
-                }}
-              >
-                ↺ Reset Ring
-              </button>
+          {/* Interactive Circular Relay Track Visualization */}
+          <div style={{
+            background: "#ffffff",
+            border: "2px solid #000000",
+            borderRadius: 14,
+            padding: "1.25rem",
+            boxShadow: "4px 4px 0px #000000",
+            display: "flex",
+            flexDirection: "column",
+            gap: "1.25rem"
+          }}>
+            {/* Top Status & Scan Beam Indicator */}
+            <div style={{
+              background: "#f8fafc",
+              border: "1.5px solid #000000",
+              borderRadius: 8,
+              padding: "0.6rem 1rem",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "0.5rem"
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+                <span style={{ fontSize: "1.4rem" }}>🎯</span>
+                <span style={{ fontSize: "13px", fontWeight: 800 }}>
+                  Global Hardware Lock: <code style={{ color: globalLock ? "#dc2626" : "#16a34a" }}>boolean lock = {globalLock ? "TRUE (HELD)" : "FALSE (OPEN)"}</code>
+                </span>
+              </div>
+              {scannerIdx !== null && (
+                <div style={{
+                  background: "#fde047",
+                  border: "1px solid #000000",
+                  padding: "2px 8px",
+                  borderRadius: 6,
+                  fontWeight: 900,
+                  fontSize: "12px",
+                  animation: "pulse 0.6s infinite alternate"
+                }}>
+                  📡 Clockwise Scanning Beam checking Station P{scannerIdx}...
+                </div>
+              )}
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "1rem" }}>
-              {[0, 1, 2, 3].map((i) => {
-                const isInside = ringCurrentCS === i;
-                const isWaiting = ringWaiting[i];
-                return (
-                  <div
-                    key={i}
-                    style={{
-                      background: isInside ? "#eff6ff" : isWaiting ? "#fefce8" : "#f8fafc",
-                      border: isInside ? "3px solid #2563eb" : isWaiting ? "2px solid #ca8a04" : "2px solid #000000",
-                      borderRadius: 12,
-                      padding: "1rem",
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between"
-                    }}
-                  >
-                    <div>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
-                        <span style={{ fontWeight: 900, fontSize: "16px" }}>Process P{i}</span>
-                        <span style={{
-                          fontSize: "11px",
-                          fontWeight: 900,
-                          padding: "0.15rem 0.5rem",
-                          borderRadius: 6,
-                          border: "1px solid #000000",
-                          background: isInside ? "#2563eb" : isWaiting ? "#fde047" : "#e2e8f0",
-                          color: isInside ? "#ffffff" : "#000000"
-                        }}>
-                          {isInside ? "IN CRITICAL SECTION" : isWaiting ? "QUEUED IN waiting[]" : "IDLE"}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: "12px", color: "#64748b", marginBottom: "0.5rem" }}>
-                        waiting[{i}] = <strong>{isWaiting ? "TRUE" : "FALSE"}</strong>
-                      </div>
-                    </div>
+            {/* Circular Stage with 4 Stations & Center Track */}
+            <div style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1.2fr 1fr",
+              gridTemplateRows: "1fr 1fr",
+              gap: "1rem",
+              alignItems: "center"
+            }}>
+              {/* Station 0 (Top) */}
+              <div style={{ gridColumn: "2", gridRow: "1" }}>
+                {renderRunnerCard(0)}
+              </div>
 
-                    <div style={{ display: "flex", gap: "0.4rem", marginTop: "0.5rem" }}>
-                      <button
-                        onClick={() => handleProcessRequest(i)}
-                        disabled={isInside || isWaiting}
-                        style={{
-                          flex: 1,
-                          background: isInside || isWaiting ? "#e2e8f0" : "#000000",
-                          color: isInside || isWaiting ? "#94a3b8" : "#ffffff",
-                          border: "1.5px solid #000000",
-                          borderRadius: 6,
-                          padding: "0.4rem",
-                          fontSize: "12px",
-                          fontWeight: 800,
-                          cursor: isInside || isWaiting ? "not-allowed" : "pointer"
-                        }}
-                      >
-                        Request CS 🚪
-                      </button>
-                      <button
-                        onClick={() => handleProcessExit(i)}
-                        disabled={!isInside}
-                        style={{
-                          background: isInside ? "#16a34a" : "#f1f5f9",
-                          color: isInside ? "#ffffff" : "#94a3b8",
-                          border: "1.5px solid #000000",
-                          borderRadius: 6,
-                          padding: "0.4rem 0.75rem",
-                          fontSize: "12px",
-                          fontWeight: 800,
-                          cursor: isInside ? "pointer" : "not-allowed"
-                        }}
-                      >
-                        Exit CS 🔓
-                      </button>
+              {/* Station 3 (Left) */}
+              <div style={{ gridColumn: "1", gridRow: "1 / span 2" }}>
+                {renderRunnerCard(3)}
+              </div>
+
+              {/* Central Protected Track (Critical Section) */}
+              <div style={{
+                gridColumn: "2",
+                gridRow: "2",
+                border: "2px dashed #000000",
+                borderRadius: 12,
+                background: activeRunner !== null ? "#eff6ff" : "#ffffff",
+                padding: "1rem",
+                textAlign: "center",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                minHeight: "120px"
+              }}>
+                <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", color: "#64748b" }}>
+                  CRITICAL SECTION TRACK
+                </div>
+                {activeRunner !== null ? (
+                  <div style={{ marginTop: "0.3rem" }}>
+                    <span style={{ fontSize: "1.8rem" }}>🏃</span>
+                    <div style={{ fontWeight: 900, fontSize: "14px", color: "#1d4ed8" }}>
+                      Runner P{activeRunner} is in Critical Section
+                    </div>
+                    <div style={{ fontSize: "11px", color: "#64748b" }}>
+                      Holding the Baton. Will pass clockwise on exit!
                     </div>
                   </div>
-                );
-              })}
+                ) : (
+                  <div style={{ color: "#94a3b8", fontSize: "12px", fontWeight: 800 }}>
+                    [ Track Empty — Awaiting Runner ]
+                  </div>
+                )}
+              </div>
+
+              {/* Station 1 (Right) */}
+              <div style={{ gridColumn: "3", gridRow: "1 / span 2" }}>
+                {renderRunnerCard(1)}
+              </div>
+
+              {/* Station 2 (Bottom) */}
+              <div style={{ gridColumn: "2", gridRow: "3" }}>
+                {renderRunnerCard(2)}
+              </div>
             </div>
 
-            {/* Circular Ring Event Log */}
+            {/* Controls Bar & Bounded Proof Matrix */}
+            <div style={{
+              background: "#ffffff",
+              border: "1.5px solid #000000",
+              borderRadius: 10,
+              padding: "0.85rem 1rem",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "0.75rem"
+            }}>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <button
+                  onClick={() => setAutoPlayRing(!autoPlayRing)}
+                  style={{
+                    background: autoPlayRing ? "#ea580c" : "#16a34a",
+                    color: "#ffffff",
+                    border: "2px solid #000000",
+                    borderRadius: 6,
+                    padding: "0.45rem 1rem",
+                    fontSize: "12px",
+                    fontWeight: 900,
+                    cursor: "pointer"
+                  }}
+                >
+                  {autoPlayRing ? "⏸ Pause Relay" : "▶ Auto Simulate Relay Hand-Off"}
+                </button>
+                <button
+                  onClick={resetRing}
+                  style={{
+                    background: "#f1f5f9",
+                    border: "2px solid #000000",
+                    borderRadius: 6,
+                    padding: "0.45rem 0.85rem",
+                    fontSize: "12px",
+                    fontWeight: 800,
+                    cursor: "pointer"
+                  }}
+                >
+                  ↺ Reset
+                </button>
+              </div>
+
+              {/* Turn Wait Matrix (Proving wait <= n-1 turns) */}
+              <div style={{ display: "flex", gap: "0.6rem", alignItems: "center" }}>
+                <span style={{ fontSize: "11px", fontWeight: 800, color: "#475569" }}>
+                  Turns Waited (Max Allowed ≤ 3):
+                </span>
+                {[0, 1, 2, 3].map((idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      background: turnWaitTimes[idx] > 0 ? "#fef3c7" : "#f1f5f9",
+                      border: "1px solid #000000",
+                      padding: "2px 6px",
+                      borderRadius: 4,
+                      fontSize: "11px",
+                      fontWeight: 800
+                    }}
+                  >
+                    P{idx}: {turnWaitTimes[idx]}t
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Trace Log */}
             <div style={{
               background: "#f8fafc",
               border: "1.5px solid #cbd5e1",
               borderRadius: 8,
               padding: "0.6rem 0.85rem",
-              marginTop: "1rem",
               maxHeight: "90px",
               overflowY: "auto",
               fontFamily: "monospace",
@@ -711,9 +1212,7 @@ void release_lock() {
               gap: "0.2rem"
             }}>
               {ringLog.map((l, i) => (
-                <div key={i} style={{ color: i === 0 ? "#000" : "#64748b" }}>
-                  › {l}
-                </div>
+                <div key={i} style={{ color: i === 0 ? "#0f172a" : "#64748b" }}>› {l}</div>
               ))}
             </div>
           </div>
@@ -721,4 +1220,79 @@ void release_lock() {
       )}
     </div>
   );
+
+  // Helper to render each runner card in Algorithm 3
+  function renderRunnerCard(pid) {
+    const isInside = activeRunner === pid;
+    const isWaiting = ringWaiting[pid];
+    const isScanned = scannerIdx === pid;
+
+    return (
+      <div
+        style={{
+          background: isInside ? "#eff6ff" : isWaiting ? "#fefce8" : "#ffffff",
+          border: isInside ? "2.5px solid #2563eb" : isScanned ? "2.5px solid #eab308" : isWaiting ? "2px solid #ca8a04" : "1.5px solid #000000",
+          borderRadius: 10,
+          padding: "0.75rem",
+          boxShadow: isInside ? "3px 3px 0px #2563eb" : "2px 2px 0px #000000",
+          transition: "all 0.2s"
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.3rem" }}>
+          <span style={{ fontWeight: 900, fontSize: "13px" }}>Runner P{pid}</span>
+          <span style={{
+            fontSize: "10px",
+            fontWeight: 800,
+            padding: "1px 5px",
+            borderRadius: 4,
+            background: isInside ? "#2563eb" : isWaiting ? "#fde047" : "#e2e8f0",
+            color: isInside ? "#ffffff" : "#000000",
+            border: "1px solid #000000"
+          }}>
+            {isInside ? "IN CS" : isWaiting ? "WAITING" : "IDLE"}
+          </span>
+        </div>
+
+        <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "0.4rem" }}>
+          waiting[{pid}] = <strong>{isWaiting ? "true" : "false"}</strong>
+        </div>
+
+        <div style={{ display: "flex", gap: "0.35rem" }}>
+          <button
+            onClick={() => runnerRequestCS(pid)}
+            disabled={isInside || isWaiting}
+            style={{
+              flex: 1,
+              background: isInside || isWaiting ? "#e2e8f0" : "#000000",
+              color: isInside || isWaiting ? "#94a3b8" : "#ffffff",
+              border: "1px solid #000000",
+              borderRadius: 4,
+              padding: "0.3rem",
+              fontSize: "11px",
+              fontWeight: 800,
+              cursor: isInside || isWaiting ? "not-allowed" : "pointer"
+            }}
+          >
+            Request 🚪
+          </button>
+          <button
+            onClick={() => runnerExitCS(pid)}
+            disabled={!isInside}
+            style={{
+              background: isInside ? "#16a34a" : "#f1f5f9",
+              color: isInside ? "#ffffff" : "#94a3b8",
+              border: "1px solid #000000",
+              borderRadius: 4,
+              padding: "0.3rem 0.6rem",
+              fontSize: "11px",
+              fontWeight: 800,
+              cursor: isInside ? "pointer" : "not-allowed"
+            }}
+          >
+            Exit &amp; Pass 🎯
+          </button>
+        </div>
+      </div>
+    );
+  }
 }

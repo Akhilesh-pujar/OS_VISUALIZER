@@ -6,6 +6,8 @@ import ProcessConcepts from './components/ProcessConcepts.jsx';
 import ThreadsConcepts from './components/ThreadsConcepts.jsx';
 import CPUSchedulingConcepts from './components/CPUSchedulingConcepts.jsx';
 import SynchronizationConcepts from './components/SynchronizationConcepts.jsx';
+import DeadlockConcepts from './components/DeadlockConcepts.jsx';
+import MemoryConcepts from './components/MemoryConcepts.jsx';
 import App from './App.jsx';
 
 function RateLimiterView() {
@@ -75,6 +77,14 @@ export default function RootRouter() {
         {/* Chapter 6: Process Synchronization */}
         <Route path="/synchronization" element={<SynchronizationConcepts />} />
         <Route path="/synchronization/:topicId" element={<SynchronizationConcepts />} />
+        
+        {/* Chapter 7: Deadlocks */}
+        <Route path="/deadlocks" element={<DeadlockConcepts />} />
+        <Route path="/deadlocks/:topicId" element={<DeadlockConcepts />} />
+        
+        {/* Chapter 8: Main Memory Management */}
+        <Route path="/memory-management" element={<MemoryConcepts />} />
+        <Route path="/memory-management/:topicId" element={<MemoryConcepts />} />
         
         {/* Rate Limiter tool */}
         <Route path="/rate-limiter" element={<RateLimiterView />} />

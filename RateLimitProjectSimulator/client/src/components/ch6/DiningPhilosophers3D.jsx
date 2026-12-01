@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
 import * as THREE from 'three';
+import StudentInquiryLab from '../shared/StudentInquiryLab.jsx';
 
 const FONT = "'Times New Roman', Times, serif";
 
@@ -294,172 +295,230 @@ export default function DiningPhilosophers3D() {
     addLog('Table reset. All 5 forks returned to table.');
   };
 
+  const eatingCount = philStates.filter((s) => s === 'eating').length;
+
   return (
-    <div style={{
-      background: '#ffffff',
-      border: '2px solid #000000',
-      borderRadius: 12,
-      padding: '1.25rem',
-      fontFamily: FONT,
-      color: '#000000',
-      boxShadow: '4px 4px 0px #000000',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '1rem',
-    }}>
-      {/* Title */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-        <div>
-          <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 0.2rem 0' }}>
-            🍽️ 3D Dining Philosophers Interactive Round Table
-          </h3>
-          <div style={{ fontSize: '13px', color: '#475569' }}>
-            5 Philosophers around a round table with 5 forks. Each needs <strong>2 adjacent forks</strong> to eat!
-          </div>
-        </div>
-
-        {deadlockTriggered ? (
-          <span style={{ background: '#fee2e2', border: '1.5px solid #dc2626', color: '#991b1b', fontWeight: 700, padding: '0.3rem 0.8rem', borderRadius: 8, fontSize: '12px' }}>
-            🚨 DEADLOCK STATE (CIRCULAR WAIT)
-          </span>
-        ) : (
-          <span style={{ background: '#dcfce7', border: '1.5px solid #16a34a', color: '#166534', fontWeight: 700, padding: '0.3rem 0.8rem', borderRadius: 8, fontSize: '12px' }}>
-            ✓ RUNNING NORMALLY
-          </span>
-        )}
-      </div>
-
-      {/* 3D Canvas */}
-      <div
-        ref={mountRef}
-        style={{
-          width: '100%',
-          height: 480,
-          borderRadius: 10,
-          overflow: 'hidden',
-          border: '1.5px solid #000000',
-          position: 'relative',
-        }}
-      />
-
-      {/* Controls per Philosopher */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-        gap: '0.65rem',
-      }}>
-        {Array.from({ length: N }).map((_, i) => {
-          const st = philStates[i];
-          const isEating = st === 'eating';
-          return (
-            <div
-              key={i}
-              style={{
-                background: isEating ? '#f0fdf4' : st === 'hungry' ? '#fefce8' : '#f8fafc',
-                border: `1.5px solid ${isEating ? '#16a34a' : st === 'hungry' ? '#ca8a04' : '#000000'}`,
-                borderRadius: 8,
-                padding: '0.65rem',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.4rem',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontWeight: 700, fontSize: '13px' }}>Philosopher P{i}</span>
-                <span style={{
-                  fontSize: '10px', fontWeight: 700, padding: '1px 5px', borderRadius: 4,
-                  background: isEating ? '#16a34a' : st === 'hungry' ? '#ca8a04' : '#64748b',
-                  color: '#ffffff',
-                }}>
-                  {st.toUpperCase()}
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.35rem' }}>
-                <button
-                  onClick={() => pickUpForks(i)}
-                  disabled={isEating || deadlockTriggered}
-                  style={{
-                    flex: 1, background: '#000000', color: '#ffffff',
-                    border: '1px solid #000000', borderRadius: 4,
-                    padding: '0.35rem', fontSize: '11px', fontWeight: 700,
-                    cursor: isEating || deadlockTriggered ? 'not-allowed' : 'pointer',
-                    fontFamily: FONT,
-                  }}
-                >
-                  Eat 🍝
-                </button>
-                <button
-                  onClick={() => putDownForks(i)}
-                  disabled={!isEating || deadlockTriggered}
-                  style={{
-                    flex: 1, background: '#ffffff', color: '#000000',
-                    border: '1px solid #000000', borderRadius: 4,
-                    padding: '0.35rem', fontSize: '11px', fontWeight: 700,
-                    cursor: !isEating || deadlockTriggered ? 'not-allowed' : 'pointer',
-                    fontFamily: FONT,
-                  }}
-                >
-                  Think 💭
-                </button>
+    <StudentInquiryLab
+      title="3D Dining Philosophers Discovery Lab"
+      fontFamily={FONT}
+      accentColor="#dc2626"
+      askPrompt="Suppose all 5 philosophers get hungry at the exact same instant and each picks up their LEFT fork. What will happen next?"
+      predictOptions={[
+        {
+          id: 'half',
+          label: '2 philosophers will eat immediately while 3 wait.',
+          isCorrect: false,
+          feedback: 'Wait — if every philosopher holds 1 fork, only 0 forks remain on the table for anyone to grab a second fork!'
+        },
+        {
+          id: 'deadlock',
+          label: 'Circular Deadlock! All 5 wait forever because 0 right forks remain free.',
+          isCorrect: true,
+          feedback: 'Exactly right! Every single fork is held in someone’s left hand, leaving zero forks on the table for any right hand.'
+        },
+        {
+          id: 'auto_drop',
+          label: 'The OS automatically drops one fork so P0 can eat.',
+          isCorrect: false,
+          feedback: 'Without explicit deadlock recovery or No-Preemption breaking, locks/forks are never forcefully stolen automatically.'
+        },
+      ]}
+      explainPrompt="Now that you triggered the simulation and saw the red alert state: WHY did all 5 philosophers get permanently stuck?"
+      explainOptions={[
+        {
+          id: 'not_enough',
+          label: 'Because 5 forks are never enough for even 1 philosopher to eat.',
+          isCorrect: false,
+          feedback: 'Even 2 forks are enough for 1 philosopher! Five forks is plenty for up to 2 simultaneous eaters — the order of acquisition caused the freeze.'
+        },
+        {
+          id: 'circular',
+          label: 'Circular Wait + Hold & Wait: Each holds 1 exclusive fork and blocks indefinitely waiting for their neighbor to release the second.',
+          isCorrect: true,
+          feedback: 'Correct! P0 waits for P1, P1 waits for P2, ..., P4 waits for P0. Combined with exclusive fork locks and no preemption, nobody can progress.'
+        },
+        {
+          id: 'cpu_speed',
+          label: 'Because the CPU clock was too slow to schedule them sequentially.',
+          isCorrect: false,
+          feedback: 'Deadlock is a logical resource dependency cycle, completely independent of CPU clock speed.'
+        },
+      ]}
+      applyChallenge={{
+        prompt: 'Apply Your Knowledge: Click "↺ Reset Table" below, then schedule non-adjacent philosophers so that 2 philosophers are EATING simultaneously without deadlock!',
+        hint: 'Try clicking "Eat 🍝" on Philosopher P0 and then on Philosopher P2 (they do not share a fork!).',
+        successCheck: () => eatingCount >= 2 && !deadlockTriggered,
+        successMessage: 'Success! Two non-adjacent philosophers are eating concurrently (maximum parallelism with 5 forks) without deadlocking!'
+      }}
+    >
+      {({ canDemonstrate, markDemonstrated }) => (
+        <div style={{
+          background: '#ffffff',
+          border: '2px solid #000000',
+          borderRadius: 12,
+          padding: '1.25rem',
+          fontFamily: FONT,
+          color: '#000000',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '1rem',
+        }}>
+          {/* Title */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div>
+              <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 0.2rem 0' }}>
+                🍽️ 3D Dining Philosophers Interactive Round Table
+              </h3>
+              <div style={{ fontSize: '13px', color: '#475569' }}>
+                5 Philosophers around a round table with 5 forks. Each needs <strong>2 adjacent forks</strong> to eat!
               </div>
             </div>
-          );
-        })}
-      </div>
 
-      {/* Deadlock Simulator & Reset */}
-      <div style={{
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        background: '#f8fafc', border: '1.5px solid #e2e8f0',
-        borderRadius: 8, padding: '0.65rem 0.85rem', flexWrap: 'wrap', gap: '0.5rem',
-      }}>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
-          <button
-            onClick={triggerDeadlock}
-            disabled={deadlockTriggered}
-            style={{
-              background: '#dc2626', color: '#ffffff',
-              border: '1.5px solid #000000', borderRadius: 6,
-              padding: '0.45rem 1rem', fontSize: '12px', fontWeight: 700,
-              cursor: deadlockTriggered ? 'not-allowed' : 'pointer',
-              fontFamily: FONT,
-            }}
-          >
-            🚨 Trigger Deadlock (All Grab Left Fork)
-          </button>
-          <button
-            onClick={resetTable}
-            style={{
-              background: '#ffffff', color: '#000000',
-              border: '1.5px solid #000000', borderRadius: 6,
-              padding: '0.45rem 1rem', fontSize: '12px', fontWeight: 700,
-              cursor: 'pointer', fontFamily: FONT,
-            }}
-          >
-            ↺ Reset Table
-          </button>
-        </div>
-
-        <div style={{ fontSize: '12px', color: '#475569' }}>
-          Forks on Table: <strong>{forkAvailable.filter(Boolean).length} / 5</strong>
-        </div>
-      </div>
-
-      {/* Log */}
-      <div style={{
-        background: '#0f172a', color: '#f8fafc',
-        borderRadius: 8, padding: '0.6rem 0.85rem',
-        fontSize: '11px', fontFamily: 'monospace',
-        maxHeight: '85px', overflowY: 'auto',
-        display: 'flex', flexDirection: 'column', gap: '3px',
-      }}>
-        {log.map((entry, idx) => (
-          <div key={idx} style={{ color: idx === 0 ? '#38bdf8' : '#94a3b8' }}>
-            › {entry}
+            {deadlockTriggered ? (
+              <span style={{ background: '#fee2e2', border: '1.5px solid #dc2626', color: '#991b1b', fontWeight: 700, padding: '0.3rem 0.8rem', borderRadius: 8, fontSize: '12px' }}>
+                🚨 DEADLOCK STATE (CIRCULAR WAIT)
+              </span>
+            ) : (
+              <span style={{ background: '#dcfce7', border: '1.5px solid #16a34a', color: '#166534', fontWeight: 700, padding: '0.3rem 0.8rem', borderRadius: 8, fontSize: '12px' }}>
+                ✓ RUNNING NORMALLY ({eatingCount} Eating)
+              </span>
+            )}
           </div>
-        ))}
-      </div>
-    </div>
+
+          {/* 3D Canvas */}
+          <div
+            ref={mountRef}
+            style={{
+              width: '100%',
+              height: 460,
+              borderRadius: 10,
+              overflow: 'hidden',
+              border: '1.5px solid #000000',
+              position: 'relative',
+            }}
+          />
+
+          {/* Controls per Philosopher */}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+            gap: '0.65rem',
+          }}>
+            {Array.from({ length: N }).map((_, i) => {
+              const st = philStates[i];
+              const isEating = st === 'eating';
+              return (
+                <div
+                  key={i}
+                  style={{
+                    background: isEating ? '#f0fdf4' : st === 'hungry' ? '#fefce8' : '#f8fafc',
+                    border: `1.5px solid ${isEating ? '#16a34a' : st === 'hungry' ? '#ca8a04' : '#000000'}`,
+                    borderRadius: 8,
+                    padding: '0.65rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.4rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontWeight: 700, fontSize: '13px' }}>Philosopher P{i}</span>
+                    <span style={{
+                      fontSize: '10px', fontWeight: 700, padding: '1px 5px', borderRadius: 4,
+                      background: isEating ? '#16a34a' : st === 'hungry' ? '#ca8a04' : '#64748b',
+                      color: '#ffffff',
+                    }}>
+                      {st.toUpperCase()}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    <button
+                      onClick={() => { pickUpForks(i); markDemonstrated(); }}
+                      disabled={!canDemonstrate || isEating || deadlockTriggered}
+                      style={{
+                        flex: 1, background: !canDemonstrate ? '#94a3b8' : '#000000', color: '#ffffff',
+                        border: '1px solid #000000', borderRadius: 4,
+                        padding: '0.35rem', fontSize: '11px', fontWeight: 700,
+                        cursor: !canDemonstrate || isEating || deadlockTriggered ? 'not-allowed' : 'pointer',
+                        fontFamily: FONT,
+                      }}
+                    >
+                      Eat 🍝
+                    </button>
+                    <button
+                      onClick={() => putDownForks(i)}
+                      disabled={!canDemonstrate || !isEating || deadlockTriggered}
+                      style={{
+                        flex: 1, background: '#ffffff', color: '#000000',
+                        border: '1px solid #000000', borderRadius: 4,
+                        padding: '0.35rem', fontSize: '11px', fontWeight: 700,
+                        cursor: !canDemonstrate || !isEating || deadlockTriggered ? 'not-allowed' : 'pointer',
+                        fontFamily: FONT,
+                      }}
+                    >
+                      Think 💭
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Deadlock Simulator & Reset */}
+          <div style={{
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+            background: '#f8fafc', border: '1.5px solid #e2e8f0',
+            borderRadius: 8, padding: '0.65rem 0.85rem', flexWrap: 'wrap', gap: '0.5rem',
+          }}>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button
+                onClick={() => { triggerDeadlock(); markDemonstrated(); }}
+                disabled={!canDemonstrate || deadlockTriggered}
+                style={{
+                  background: !canDemonstrate ? '#94a3b8' : '#dc2626', color: '#ffffff',
+                  border: '1.5px solid #000000', borderRadius: 6,
+                  padding: '0.45rem 1rem', fontSize: '12px', fontWeight: 700,
+                  cursor: !canDemonstrate || deadlockTriggered ? 'not-allowed' : 'pointer',
+                  fontFamily: FONT,
+                }}
+              >
+                {!canDemonstrate ? '🔒 Predict Above to Unlock Deadlock' : '🚨 Trigger Deadlock (All Grab Left Fork)'}
+              </button>
+              <button
+                onClick={resetTable}
+                disabled={!canDemonstrate}
+                style={{
+                  background: '#ffffff', color: '#000000',
+                  border: '1.5px solid #000000', borderRadius: 6,
+                  padding: '0.45rem 1rem', fontSize: '12px', fontWeight: 700,
+                  cursor: !canDemonstrate ? 'not-allowed' : 'pointer', fontFamily: FONT,
+                }}
+              >
+                ↺ Reset Table
+              </button>
+            </div>
+
+            <div style={{ fontSize: '12px', color: '#475569' }}>
+              Forks on Table: <strong>{forkAvailable.filter(Boolean).length} / 5</strong>
+            </div>
+          </div>
+
+          {/* Log */}
+          <div style={{
+            background: '#0f172a', color: '#f8fafc',
+            borderRadius: 8, padding: '0.6rem 0.85rem',
+            fontSize: '11px', fontFamily: 'monospace',
+            maxHeight: '85px', overflowY: 'auto',
+            display: 'flex', flexDirection: 'column', gap: '3px',
+          }}>
+            {log.map((entry, idx) => (
+              <div key={idx} style={{ color: idx === 0 ? '#38bdf8' : '#94a3b8' }}>
+                › {entry}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </StudentInquiryLab>
   );
 }
