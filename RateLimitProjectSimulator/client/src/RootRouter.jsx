@@ -8,6 +8,7 @@ import CPUSchedulingConcepts from './components/CPUSchedulingConcepts.jsx';
 import SynchronizationConcepts from './components/SynchronizationConcepts.jsx';
 import DeadlockConcepts from './components/DeadlockConcepts.jsx';
 import MemoryConcepts from './components/MemoryConcepts.jsx';
+import VirtualMemoryConcepts from './components/VirtualMemoryConcepts.jsx';
 import App from './App.jsx';
 
 function RateLimiterView() {
@@ -85,6 +86,10 @@ export default function RootRouter() {
         {/* Chapter 8: Main Memory Management */}
         <Route path="/memory-management" element={<MemoryConcepts />} />
         <Route path="/memory-management/:topicId" element={<MemoryConcepts />} />
+        
+        {/* Chapter 9: Virtual Memory Management */}
+        <Route path="/virtual-memory" element={<VirtualMemoryConcepts />} />
+        <Route path="/virtual-memory/:topicId" element={<VirtualMemoryConcepts />} />
         
         {/* Rate Limiter tool */}
         <Route path="/rate-limiter" element={<RateLimiterView />} />

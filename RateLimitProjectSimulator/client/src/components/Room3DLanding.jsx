@@ -700,7 +700,8 @@ export default function Room3DLanding({ onOpenArchitecture }) {
               { route: 'cpu-scheduling', num: 'Ch. 5', title: 'CPU Scheduling', icon: '⏱️', desc: 'Gantt & MLFQ' },
               { route: 'synchronization', num: 'Ch. 6', title: 'Synchronization', icon: '🔒', desc: '3D Classroom & Semaphores' },
               { route: 'deadlocks', num: 'Ch. 7', title: 'Deadlocks', icon: '🕸️', desc: "Banker's, RAG & Recovery" },
-              { route: 'memory-management', num: 'Ch. 8', title: 'Memory Mgmt', icon: '🧠', desc: 'MMU, Paging, TLB & Segs' },
+              { route: 'memory-management', num: 'Ch. 8', title: 'Memory Mgmt', icon: '🧠', desc: 'MMU, Paging & Swapping' },
+              { route: 'virtual-memory', num: 'Ch. 9', title: 'Virtual Memory', icon: '🌌', desc: 'Demand Paging, COW & Thrashing' },
             ].map((mod) => (
               <button
                 key={mod.route}

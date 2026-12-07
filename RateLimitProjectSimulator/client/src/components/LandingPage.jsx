@@ -132,19 +132,42 @@ const OS_CHAPTERS = [
     route: 'memory-management',
     chapterNum: 'Chapter 8',
     title: 'Memory Management',
-    subtitle: '& Paging / Segmentation MMU',
+    subtitle: '& Paging / Swapping MMU',
     icon: '🧠',
     color: '#0891b2',
     bg: '#ecfeff',
     border: '#67e8f9',
     cpuBlock: 'mmu',
-    cpuLabel: 'MMU, TLB & Segment Table',
+    cpuLabel: 'MMU, TLB & Frame Table',
     topics: [
-      { id: 'background', label: 'Base/Limit & Swapping' },
+      { id: 'background', label: 'Background' },
       { id: 'contiguous', label: 'Contiguous Allocation' },
-      { id: 'paging', label: 'Paging & TLB Cache' },
-      { id: 'pagetable', label: 'Page Table Structures' },
-      { id: 'segmentation', label: 'Segmentation Hardware' },
+      { id: 'paging', label: 'Paging' },
+      { id: 'pagetable', label: 'Page Table Structure' },
+      { id: 'swapping', label: 'Swapping' },
+      { id: 'segmentation', label: 'Segmentation' },
+      { id: 'quiz', label: 'Mastery Quiz' },
+    ],
+  },
+  {
+    key: 'virtualMemoryConcepts',
+    route: 'virtual-memory',
+    chapterNum: 'Chapter 9',
+    title: 'Virtual Memory Management',
+    subtitle: '& Demand Paging / Thrashing',
+    icon: '🌌',
+    color: '#6d28d9',
+    bg: '#f5f3ff',
+    border: '#c4b5fd',
+    cpuBlock: 'vmm',
+    cpuLabel: 'Pager, COW & Working Set',
+    topics: [
+      { id: 'background', label: 'Background' },
+      { id: 'demand-paging', label: 'Demand Paging' },
+      { id: 'cow', label: 'Copy-on-Write' },
+      { id: 'replacement', label: 'Page Replacement' },
+      { id: 'allocation', label: 'Allocation of Frames' },
+      { id: 'thrashing', label: 'Thrashing' },
       { id: 'quiz', label: 'Mastery Quiz' },
     ],
   },
@@ -515,7 +538,7 @@ export default function LandingPage() {
                 background: '#f1f5f9', border: '1px solid #cbd5e1',
                 padding: '2px 6px', borderRadius: 4,
               }}>
-                Scrollable List (7 Modules)
+                Scrollable List (8 Modules)
               </span>
             </div>
 
@@ -683,7 +706,7 @@ export default function LandingPage() {
             Operating System Concepts — 10th Edition (Silberschatz, Galvin, Gagne)
           </div>
           <div style={{ display: 'flex', gap: '1rem', fontWeight: 700 }}>
-            <span>✓ 7 Chapters Connected</span>
+            <span>✓ 8 Chapters Connected</span>
             <span>✓ Direct Topic Routing</span>
             <span>✓ Ask → Predict → Demonstrate Labs</span>
           </div>

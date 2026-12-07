@@ -4,6 +4,7 @@ import MemoryBackgroundSwapping from "./ch8/MemoryBackgroundSwapping.jsx";
 import ContiguousAllocation from "./ch8/ContiguousAllocation.jsx";
 import PagingAndTLB from "./ch8/PagingAndTLB.jsx";
 import PageTableStructures from "./ch8/PageTableStructures.jsx";
+import SwappingViz from "./ch8/SwappingViz.jsx";
 import SegmentationViz from "./ch8/SegmentationViz.jsx";
 import MemoryQuizInteractive from "./ch8/MemoryQuizInteractive.jsx";
 
@@ -13,14 +14,14 @@ const TOPICS = [
   {
     id: "background",
     num: "01",
-    title: "Background, Address Binding & Swapping",
+    title: "Background & Address Binding",
     icon: "🧠",
     color: "#2563eb",
     bg: "#eff6ff",
     border: "#93c5fd",
-    tag: "MMU & Backing Store",
-    summary: "Base & Limit protection registers, Compile/Load/Execution-time binding, MMU hardware translation, and Backing Store Swapping latency.",
-    keyPoints: ["Base & Limit Traps", "MMU Relocation", "Swap-Out / Swap-In", "Swap Cost Calculator"],
+    tag: "MMU & Base/Limit",
+    summary: "Base & Limit protection registers, Compile/Load/Execution-time binding, MMU hardware translation, and logical vs. physical addressing.",
+    keyPoints: ["Base & Limit Traps", "MMU Relocation", "Address Binding Stages", "Hardware Isolation"],
     component: MemoryBackgroundSwapping,
   },
   {
@@ -63,8 +64,21 @@ const TOPICS = [
     component: PageTableStructures,
   },
   {
-    id: "segmentation",
+    id: "swapping",
     num: "05",
+    title: "Swapping & Backing Store",
+    icon: "💽",
+    color: "#0891b2",
+    bg: "#ecfeff",
+    border: "#67e8f9",
+    tag: "Disk ↔ RAM Latency",
+    summary: "Standard whole-process swapping between RAM and Backing Store, swap overhead math, DMA double buffering, and Mobile OS compression.",
+    keyPoints: ["Swap-Out / Swap-In", "Swap Cost Calculator", "Pending I/O Hazard", "iOS/Android Mobile"],
+    component: SwappingViz,
+  },
+  {
+    id: "segmentation",
+    num: "06",
     title: "Segmentation Hardware",
     icon: "🧩",
     color: "#be185d",
@@ -77,14 +91,14 @@ const TOPICS = [
   },
   {
     id: "quiz",
-    num: "06",
+    num: "07",
     title: "Student Knowledge Assessment",
     icon: "🎓",
     color: "#000000",
     bg: "#f8fafc",
     border: "#000000",
     tag: "Exam Readiness",
-    summary: "6 exam-grade questions covering MMU protection, allocation strategies, Paging EAT calculations, Inverted tables, and Segmentation.",
+    summary: "6 exam-grade questions covering MMU protection, allocation strategies, Paging EAT calculations, Inverted tables, Swapping, and Segmentation.",
     keyPoints: ["6 Conceptual Questions", "TLB EAT Math", "Instant Explanations", "Mastery Badge"],
     component: MemoryQuizInteractive,
   },
